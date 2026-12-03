@@ -1,0 +1,17 @@
+* text=auto
+
+# Keep Windows line endings for manifest / Windows scripts if added
+*.manifest text eol=crlf
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+
+# Source & config files
+*.c        text
+*.cpp      text
+*.h        text
+*.hpp      text
+*.cmake    text
+CMakeLists.txt text
+*.md       text
+*.yml      text
+*.yaml     text

@@ -1,1 +1,1 @@
-Vendored quirc sources will be added when QR decoding is implemented.
+Vendored quirc sources and ISC license from https://github.com/dlbeer/quirc.

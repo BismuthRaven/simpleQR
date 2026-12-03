@@ -3,30 +3,115 @@
 #include <shellapi.h>
 
 #include <cwchar>
+#include <optional>
+#include <string>
+
+#include "capture.h"
+#include "hotkey.h"
+#include "install.h"
+#include "overlay.h"
+#include "qr_decoder.h"
+#include "result_ui.h"
 
 namespace
 {
 constexpr wchar_t kWindowClassName[] = L"simpleQR_Host";
 constexpr wchar_t kMutexName[] = L"Local\\simpleQR_SingleInstance";
-constexpr UINT kHotkeyId = 1;
 constexpr UINT kQuitMessage = WM_APP + 1;
 
-enum class Command
+enum class HostState
 {
-    Run,
-    Quit,
-    Invalid
+    Idle,
+    Capturing,
+    Selecting,
+    Decoding,
+    Result
 };
+
+HostState g_state = HostState::Idle;
+
+std::wstring utf8ToResult(const std::string& text)
+{
+    if (text.empty())
+        return {};
+
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        text.c_str(), static_cast<int>(text.size()), nullptr, 0);
+    if (length <= 0)
+    {
+        length = MultiByteToWideChar(CP_ACP, 0,
+            text.c_str(), static_cast<int>(text.size()), nullptr, 0);
+        if (length <= 0)
+            return {};
+        std::wstring result(static_cast<std::size_t>(length), L'\0');
+        MultiByteToWideChar(CP_ACP, 0, text.c_str(),
+            static_cast<int>(text.size()), result.data(), length);
+        return result;
+    }
+
+    std::wstring result(static_cast<std::size_t>(length), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        text.c_str(), static_cast<int>(text.size()), result.data(), length);
+    return result;
+}
+
+void runScanWorkflow(HWND hostWindow)
+{
+    if (g_state != HostState::Idle)
+        return;
+
+    g_state = HostState::Capturing;
+    std::optional<ScreenCapture> capture = captureVirtualScreen();
+    if (!capture)
+    {
+        g_state = HostState::Idle;
+        return;
+    }
+
+    g_state = HostState::Selecting;
+    std::optional<RECT> selection = selectScreenRegion(hostWindow, *capture);
+    if (!selection)
+    {
+        capture.reset();
+        SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+        g_state = HostState::Idle;
+        return;
+    }
+
+    g_state = HostState::Decoding;
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> gray =
+        cropToGrayscale(*capture, *selection, width, height);
+    const RECT screenSelection{
+        selection->left + capture->originX,
+        selection->top + capture->originY,
+        selection->right + capture->originX,
+        selection->bottom + capture->originY};
+    capture.reset();
+
+    std::optional<std::string> decoded =
+        decodeQr(gray.data(), width, height);
+    gray.clear();
+    gray.shrink_to_fit();
+
+    g_state = HostState::Result;
+    if (decoded)
+        showResultUi(utf8ToResult(*decoded), screenSelection);
+    else
+        showNoQrUi(screenSelection);
+
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+    g_state = HostState::Idle;
+}
 
 LRESULT CALLBACK hostWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
     {
     case WM_HOTKEY:
-        if (wParam == kHotkeyId)
-        {
-            OutputDebugStringW(L"simpleQR: hotkey received; capture workflow is not implemented yet.\n");
-        }
+        if (wParam == kScanHotkeyId)
+            runScanWorkflow(window);
         return 0;
     case kQuitMessage:
         DestroyWindow(window);
@@ -38,48 +123,22 @@ LRESULT CALLBACK hostWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
         return DefWindowProcW(window, message, wParam, lParam);
     }
 }
-
-Command readCommandLine()
-{
-    int argumentCount = 0;
-    wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
-    if (arguments == nullptr)
-    {
-        return Command::Invalid;
-    }
-
-    Command command = Command::Invalid;
-    if (argumentCount == 1)
-    {
-        command = Command::Run;
-    }
-    else if (argumentCount == 2 && _wcsicmp(arguments[1], L"--quit") == 0)
-    {
-        command = Command::Quit;
-    }
-
-    LocalFree(arguments);
-    return command;
-}
-
-void requestRunningInstanceToQuit()
-{
-    HWND hostWindow = FindWindowExW(HWND_MESSAGE, nullptr, kWindowClassName, nullptr);
-    if (hostWindow != nullptr)
-    {
-        PostMessageW(hostWindow, kQuitMessage, 0, 0);
-    }
-}
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
-    const Command command = readCommandLine();
-    if (command == Command::Invalid)
+    const InstallCommand command = readInstallCommand();
+    if (command == InstallCommand::Invalid)
     {
-        MessageBoxW(nullptr, L"This scaffold supports normal startup and --quit. Install and uninstall are not implemented yet.",
+        MessageBoxW(nullptr, L"Usage: simpleQR [--install | --uninstall | --quit]",
             L"simpleQR", MB_OK | MB_ICONERROR);
         return 2;
+    }
+    if (command == InstallCommand::Install ||
+        command == InstallCommand::Uninstall ||
+        command == InstallCommand::Quit)
+    {
+        return handleInstallCommand(command);
     }
 
     SetLastError(ERROR_SUCCESS);
@@ -91,16 +150,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
 
     if (GetLastError() == ERROR_ALREADY_EXISTS)
-    {
-        if (command == Command::Quit)
-        {
-            requestRunningInstanceToQuit();
-        }
-        CloseHandle(instanceMutex);
-        return 0;
-    }
-
-    if (command == Command::Quit)
     {
         CloseHandle(instanceMutex);
         return 0;
@@ -139,7 +188,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         return 1;
     }
 
-    if (!RegisterHotKey(hostWindow, kHotkeyId, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'Q'))
+    if (!registerScanHotkey(hostWindow))
     {
         MessageBoxW(nullptr, L"Win+Shift+Q is unavailable. Close the conflicting application and try again.",
             L"simpleQR", MB_OK | MB_ICONERROR);
@@ -149,6 +198,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         return 1;
     }
 
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+
     MSG message{};
     int messageResult = 0;
     while ((messageResult = GetMessageW(&message, nullptr, 0, 0)) > 0)
@@ -157,7 +208,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         DispatchMessageW(&message);
     }
 
-    UnregisterHotKey(hostWindow, kHotkeyId);
+    unregisterScanHotkey(hostWindow);
     UnregisterClassW(kWindowClassName, windowClass.hInstance);
     CloseHandle(instanceMutex);
     if (messageResult == -1)

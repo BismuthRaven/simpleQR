@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(simpleQR LANGUAGES CXX)
+project(simpleQR LANGUAGES C CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "simpleQR can only be built on Windows.")
@@ -24,17 +24,48 @@ add_executable(simpleQR WIN32
     src/overlay.cpp
     src/qr_decoder.cpp
     src/result_ui.cpp
+    third_party/quirc/decode.c
+    third_party/quirc/identify.c
+    third_party/quirc/quirc.c
+    third_party/quirc/version_db.c
 )
 
 target_include_directories(simpleQR PRIVATE src third_party/quirc)
 target_compile_definitions(simpleQR PRIVATE UNICODE _UNICODE)
-target_link_libraries(simpleQR PRIVATE user32 shell32)
+target_link_libraries(simpleQR PRIVATE
+    user32
+    gdi32
+    msimg32
+    shell32
+    ole32
+    advapi32
+    shlwapi
+)
 
-target_compile_options(simpleQR PRIVATE /W4 /permissive- /O2 /GL)
+target_compile_options(simpleQR PRIVATE
+    /W4
+    /permissive-
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/O2>
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/GL>
+)
 target_link_options(simpleQR PRIVATE
-    /LTCG
-    /OPT:REF
-    /OPT:ICF
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/LTCG>
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/OPT:REF>
+    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/OPT:ICF>
     /MANIFEST:EMBED
     "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/app.manifest"
+)
+
+add_custom_command(TARGET simpleQR POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/release"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:simpleQR>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/release/simpleQR-install.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:simpleQR>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/release/simpleQR-uninstall.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:simpleQR>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/release/simpleQR.exe"
+    COMMENT "Copying release artifacts to /release"
 )

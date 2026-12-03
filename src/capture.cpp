@@ -1,6 +1,4 @@
 #include "capture.h"
-#define WIN32_LEAN_AND_MEAN
-#include "capture.h"
 
 #include <algorithm>
 #include <utility>
@@ -159,10 +157,10 @@ std::vector<std::uint8_t> cropToGrayscale(
         std::swap(selection.top, selection.bottom);
     }
 
-    selection.left = std::clamp(selection.left, 0, capture.width);
-    selection.right = std::clamp(selection.right, 0, capture.width);
-    selection.top = std::clamp(selection.top, 0, capture.height);
-    selection.bottom = std::clamp(selection.bottom, 0, capture.height);
+    selection.left = std::clamp<LONG>(selection.left, 0, capture.width);
+    selection.right = std::clamp<LONG>(selection.right, 0, capture.width);
+    selection.top = std::clamp<LONG>(selection.top, 0, capture.height);
+    selection.bottom = std::clamp<LONG>(selection.bottom, 0, capture.height);
 
     outWidth = selection.right - selection.left;
     outHeight = selection.bottom - selection.top;
