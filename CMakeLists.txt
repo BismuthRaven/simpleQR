@@ -6,8 +6,8 @@ if(NOT WIN32)
     message(FATAL_ERROR "simpleQR can only be built on Windows.")
 endif()
 
-if(NOT MSVC)
-    message(FATAL_ERROR "Build simpleQR with MSVC or Clang-CL.")
+if(NOT (MSVC OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")))
+    message(FATAL_ERROR "Build simpleQR with MSVC or Clang targeting the MSVC ABI.")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -42,19 +42,32 @@ target_link_libraries(simpleQR PRIVATE
     shlwapi
 )
 
-target_compile_options(simpleQR PRIVATE
-    /W4
-    /permissive-
-    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/O2>
-    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/GL>
-)
-target_link_options(simpleQR PRIVATE
-    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/LTCG>
-    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/OPT:REF>
-    $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/OPT:ICF>
-    /MANIFEST:EMBED
-    "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/app.manifest"
-)
+if(MSVC)
+    target_compile_options(simpleQR PRIVATE
+        /W4
+        /permissive-
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/O2>
+        $<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:Release,RelWithDebInfo,MinSizeRel>>:/GL>
+    )
+    target_link_options(simpleQR PRIVATE
+        $<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:Release,RelWithDebInfo,MinSizeRel>>:/LTCG>
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/OPT:REF>
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:/OPT:ICF>
+        /MANIFEST:EMBED
+        "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/app.manifest"
+    )
+else()
+    target_compile_options(simpleQR PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:-O2>
+    )
+    target_link_options(simpleQR PRIVATE
+        LINKER:/ENTRY:wWinMainCRTStartup
+        $<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:LINKER:/OPT:REF,/OPT:ICF>
+        LINKER:/MANIFEST:EMBED
+        "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/app.manifest"
+    )
+endif()
 
 add_custom_command(TARGET simpleQR POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/release"

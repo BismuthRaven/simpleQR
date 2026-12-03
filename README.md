@@ -65,7 +65,7 @@ This stops the running process, removes the `HKCU` startup registry value, and d
 
 - **Windows 10 / 11**
 - **CMake 3.20+**
-- **Visual Studio 2022** (or Build Tools for Visual Studio) with the *Desktop development with C++* workload (`MSVC` or `clang-cl`)
+- **Visual Studio 2022+** (or Build Tools for Visual Studio) with the *Desktop development with C++* workload (`MSVC`, `clang-cl`, or `clang` targeting the MSVC ABI)
 
 ### Build Steps
 
